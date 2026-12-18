@@ -136,3 +136,22 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             save(d)
             await update.message.reply_text(f"✅ حفظتو\n\n1- الرمز: {code}\n2- التفاصيل:\n{state['details']}\n3- السعر: {state['price']}\n4- اليوزر: {text}")
             return
+    photo=None
+    if update.message.photo:
+        photo=update.message.photo[-1].file_id
+    if photo or text:
+        lines=[l.strip() for l in text.split("\n") if l.strip()]
+        if photo and len(text)>20 and len(lines)>=3 and "@" in lines[-1]:
+            details="\n".join(lines[:-2])
+            price=lines[-2]
+            owner=lines[-1]
+            code=index_to_code(d["next_index"])
+            d["next_index"]+=1
+            d["accounts"][code]={"details":details,"price":price,"owner":owner,"photo":photo,"status":"avail","created":datetime.now().isoformat()}
+            save(d)
+            await update.message.reply_text(f"✅ حفظتو\n\n1- الرمز: {code}\n2- التفاصيل:\n{details}\n3- السعر: {price}\n4- اليوزر: {owner}")
+            return
+        d["states"][uid]={"step":"wait_price","details":text,"photo":photo}
+        save(d)
+        await update.message.reply_text("تمام حفظت التفاصيل والصورة، هسي ارسل السعر مثال: 2200$")
+        return
