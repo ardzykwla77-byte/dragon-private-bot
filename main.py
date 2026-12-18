@@ -197,3 +197,26 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         save(d)
         await q.message.reply_text(f"{code} تم حذفه 🗑️")
         return
+    if data.startswith("edit_price:"):
+        code=data.split(":")[1]
+        d["states"][str(q.from_user.id)]={"step":"edit_price","code":code}
+        save(d)
+        await q.message.reply_text(f"ارسل السعر الجديد لـ {code}")
+        return
+    if data.startswith("edit_details:"):
+        code=data.split(":")[1]
+        d["states"][str(q.from_user.id)]={"step":"edit_details","code":code}
+        save(d)
+        await q.message.reply_text(f"ارسل التفاصيل الجديدة لـ {code}")
+        return
+def main():
+    app=Application.builder().token(TOKEN).build()
+    app.add_handler(CommandHandler("start",start))
+    app.add_handler(CommandHandler("list",list_cmd))
+    app.add_handler(CommandHandler("stats",stats_cmd))
+    app.add_handler(CallbackQueryHandler(button_handler))
+    app.add_handler(MessageHandler(filters.PHOTO | filters.TEXT, handle_message))
+    print("Private bot running...")
+    app.run_polling()
+if __name__=="__main__":
+    main()
