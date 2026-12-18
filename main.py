@@ -99,3 +99,40 @@ async def show_account(update, code):
             await update.message.reply_photo(acc["photo"], caption=txt, reply_markup=kb)
         else:
             await update.message.reply_text(txt, reply_markup=kb)
+async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    d=load()
+    uid=str(update.effective_user.id)
+    text=(update.message.caption or update.message.text or "").strip()
+    if re.fullmatch(r'[A-Z]{1,3}[0-9]', text):
+        await show_account(update, text)
+        return
+    state=d["states"].get(uid)
+    if state:
+        code=state["code"] if "code" in state else None
+        if state["step"]=="edit_price":
+            d["accounts"][code]["price"]=text
+            d["states"].pop(uid)
+            save(d)
+            await update.message.reply_text(f"تم تعديل سعر {code}")
+            await show_account(update, code)
+            return
+        if state["step"]=="edit_details":
+            d["accounts"][code]["details"]=text
+            d["states"].pop(uid)
+            save(d)
+            await update.message.reply_text(f"تم تعديل تفاصيل {code}")
+            await show_account(update, code)
+            return
+        if state["step"]=="wait_price":
+            d["states"][uid]={"step":"wait_owner","details":state["details"],"photo":state.get("photo"),"price":text}
+            save(d)
+            await update.message.reply_text("تمام، هسي ارسل يوزر المالك @...")
+            return
+        if state["step"]=="wait_owner":
+            code=index_to_code(d["next_index"])
+            d["next_index"]+=1
+            d["accounts"][code]={"details":state["details"],"price":state["price"],"owner":text,"photo":state.get("photo"),"status":"avail","created":datetime.now().isoformat()}
+            d["states"].pop(uid)
+            save(d)
+            await update.message.reply_text(f"✅ حفظتو\n\n1- الرمز: {code}\n2- التفاصيل:\n{state['details']}\n3- السعر: {state['price']}\n4- اليوزر: {text}")
+            return
