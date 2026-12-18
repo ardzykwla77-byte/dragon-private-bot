@@ -65,3 +65,37 @@ async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.callback_query.message.reply_text(txt)
     else:
         await update.message.reply_text(txt)
+async def list_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    d=load()
+    if not d["accounts"]:
+        await update.message.reply_text("لسه مافي حسابات")
+        return
+    txt="📦 كل الحسابات:\n\n"
+    for code,acc in d["accounts"].items():
+        emoji={"avail":"🟢","sold":"✅","withdraw":"🚫"}.get(acc["status"],"🟢")
+        txt+=f"{emoji} {code} - {acc['price']} - {acc['status']}\n"
+    await update.message.reply_text(txt)
+async def show_account(update, code):
+    d=load()
+    acc=d["accounts"].get(code)
+    if not acc:
+        msg=update.callback_query.message if update.callback_query else update.message
+        await msg.reply_text("مافي حساب بالرمز ده")
+        return
+    txt=f"1- الرمز: {code}\n2- التفاصيل:\n{acc['details']}\n3- السعر: {acc['price']}\n4- اليوزر: {acc['owner']}\nالحالة: {acc['status']}"
+    kb=control_kb(code)
+    if update.callback_query:
+        q=update.callback_query
+        try:
+            await q.message.delete()
+        except:
+            pass
+        if acc.get("photo"):
+            await q.message.reply_photo(acc["photo"], caption=txt, reply_markup=kb)
+        else:
+            await q.message.reply_text(txt, reply_markup=kb)
+    else:
+        if acc.get("photo"):
+            await update.message.reply_photo(acc["photo"], caption=txt, reply_markup=kb)
+        else:
+            await update.message.reply_text(txt, reply_markup=kb)
