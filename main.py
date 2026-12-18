@@ -2,42 +2,33 @@ import os, json, re
 from datetime import datetime
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, ContextTypes, filters
-
 TOKEN = os.getenv("BOT_TOKEN_PRIVATE")
 DATA_FILE = "private_data.json"
-ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))  # ايديك انت في تلجرام
-
 def load():
     try:
         with open(DATA_FILE,"r",encoding="utf-8") as f:
             return json.load(f)
     except:
         return {"accounts":{}, "next_index":0, "states":{}}
-
 def save(d):
     with open(DATA_FILE,"w",encoding="utf-8") as f:
         json.dump(d,f,ensure_ascii=False,indent=2)
-
 def index_to_code(n):
-    # 0 -> A0 ... 259 -> Z9, 260 -> AA0
     if n < 260:
         return f"{chr(65+n//10)}{n%10}"
     n2 = n-260
     first = chr(65 + n2//260)
     second = chr(65 + (n2//10)%26)
     return f"{first}{second}{n2%10}"
-
 def make_post(code, acc):
     return f"""{code}
 {acc['details']}
 ——
 السعر :: {acc['price']}
 للشراء ::
-
 للتواصل: t.me/DRAAGON_STORE
 لشحن الالعاب والتطبيقات الرقمية لينك الواتساب
 https://wa.me/249119641235?s=t"""
-
 def control_kb(code):
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("✅ تم البيع",callback_data=f"sold:{code}"), InlineKeyboardButton("🟢 متاح",callback_data=f"avail:{code}")],
@@ -46,14 +37,12 @@ def control_kb(code):
         [InlineKeyboardButton("🚫 سحب من البيع",callback_data=f"withdraw:{code}"), InlineKeyboardButton("🗑️ حذف",callback_data=f"del:{code}")],
         [InlineKeyboardButton("📊 إحصائيات",callback_data="stats")],
     ])
-
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     d=load()
     total=len(d["accounts"])
     avail=sum(1 for a in d["accounts"].values() if a["status"]=="avail")
     sold=sum(1 for a in d["accounts"].values() if a["status"]=="sold")
     await update.message.reply_text(f"🐉 بوتك الخاص - DRAGON STORE\n\n📊 إجمالي الحسابات: {total}\n🟢 متاحة: {avail}\n✅ مباعة: {sold}\n\nارسل صورة الحساب + التفاصيل والسعر ويوزر المالك، وأنا أعطيك الرمز براي.\n\nأوامر:\n/list - كل الحسابات\n/stats - الإحصائيات\nارسل الرمز مثل AB3 - لعرض الحساب")
-
 async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     d=load()
     total=len(d["accounts"])
@@ -65,13 +54,12 @@ async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         try:
             total_sales+=int(re.findall(r'\d+',a["price"])[0])
         except: pass
-    txt=f"📊 إحصائيات متجرك\n\n📦 إجمالي الحسابات التي تمت إضافتها: {total}\n🟢 متاحة هسي: {len(avail)}\n✅ تم بيعها: {len(sold)}\n🚫 مسحوبة: {withdrawn}\n💰 إجمالي المبيعات: {total_sales}$"
+    txt=f"📊 إحصائيات متجرك\n\n📦 إجمالي الحسابات: {total}\n🟢 متاحة هسي: {len(avail)}\n✅ تم بيعها: {len(sold)}\n🚫 مسحوبة: {withdrawn}\n💰 إجمالي المبيعات: {total_sales}$"
     if update.callback_query:
         await update.callback_query.answer()
         await update.callback_query.message.reply_text(txt)
     else:
         await update.message.reply_text(txt)
-
 async def list_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     d=load()
     if not d["accounts"]:
@@ -82,39 +70,3 @@ async def list_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         emoji={"avail":"🟢","sold":"✅","withdraw":"🚫"}.get(acc["status"],"🟢")
         txt+=f"{emoji} {code} - {acc['price']} - {acc['status']}\n"
     await update.message.reply_text(txt)
-
-async def show_account(update, code):
-    d=load()
-    acc=d["accounts"].get(code)
-    if not acc:
-        msg=update.callback_query.message if update.callback_query else update.message
-        await msg.reply_text("مافي حساب بالرمز ده")
-        return
-    txt=f"1- الرمز: {code}\n2- التفاصيل:\n{acc['details']}\n3- السعر: {acc['price']}\n4- اليوزر: {acc['owner']}\nالحالة: {acc['status']}"
-    kb=control_kb(code)
-    if update.callback_query:
-        q=update.callback_query
-        try: await q.message.delete()
-        except: pass
-        if acc.get("photo"):
-            await q.message.reply_photo(acc["photo"], caption=txt, reply_markup=kb)
-        else:
-            await q.message.reply_text(txt, reply_markup=kb)
-    else:
-        if acc.get("photo"):
-            await update.message.reply_photo(acc["photo"], caption=txt, reply_markup=kb)
-        else:
-            await update.message.reply_text(txt, reply_markup=kb)
-
-async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    d=load()
-    uid=str(update.effective_user.id)
-    text=(update.message.caption or update.message.text or "").strip()
-    # 1- لو ارسل رمز فقط
-    if re.fullmatch(r'[A-Z]{1,3}[0-9]', text):
-        await show_account(update, text)
-        return
-    # 2- لو في حالة انتظار تعديل
-    state=d["states"].get(uid)
-    if state:
-        code=state["code"
