@@ -70,3 +70,142 @@ async def list_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         emoji={"avail":"🟢","sold":"✅","withdraw":"🚫"}.get(acc["status"],"🟢")
         txt+=f"{emoji} {code} - {acc['price']} - {acc['status']}\n"
     await update.message.reply_text(txt)
+async def show_account(update, code):
+    d=load()
+    acc=d["accounts"].get(code)
+    if not acc:
+        msg=update.callback_query.message if update.callback_query else update.message
+        await msg.reply_text("مافي حساب بالرمز ده")
+        return
+    txt=f"1- الرمز: {code}\n2- التفاصيل:\n{acc['details']}\n3- السعر: {acc['price']}\n4- اليوزر: {acc['owner']}\nالحالة: {acc['status']}"
+    kb=control_kb(code)
+    if update.callback_query:
+        q=update.callback_query
+        try: await q.message.delete()
+        except: pass
+        if acc.get("photo"):
+            await q.message.reply_photo(acc["photo"], caption=txt, reply_markup=kb)
+        else:
+            await q.message.reply_text(txt, reply_markup=kb)
+    else:
+        if acc.get("photo"):
+            await update.message.reply_photo(acc["photo"], caption=txt, reply_markup=kb)
+        else:
+            await update.message.reply_text(txt, reply_markup=kb)
+async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    d=load()
+    uid=str(update.effective_user.id)
+    text=(update.message.caption or update.message.text or "").strip()
+    if re.fullmatch(r'[A-Z]{1,3}[0-9]', text):
+        await show_account(update, text)
+        return
+    state=d["states"].get(uid)
+    if state:
+        code=state["code"] if "code" in state else None
+        if state["step"]=="edit_price":
+            d["accounts"][code]["price"]=text
+            d["states"].pop(uid)
+            save(d)
+            await update.message.reply_text(f"تم تعديل سعر {code}")
+            await show_account(update, code)
+            return
+        if state["step"]=="edit_details":
+            d["accounts"][code]["details"]=text
+            d["states"].pop(uid)
+            save(d)
+            await update.message.reply_text(f"تم تعديل تفاصيل {code}")
+            await show_account(update, code)
+            return
+        if state["step"]=="wait_price":
+            d["states"][uid]={"step":"wait_owner","details":state["details"],"photo":state.get("photo"),"price":text}
+            save(d)
+            await update.message.reply_text("تمام، هسي ارسل يوزر المالك @...")
+            return
+        if state["step"]=="wait_owner":
+            code=index_to_code(d["next_index"])
+            d["next_index"]+=1
+            d["accounts"][code]={"details":state["details"],"price":state["price"],"owner":text,"photo":state.get("photo"),"status":"avail","created":datetime.now().isoformat()}
+            d["states"].pop(uid)
+            save(d)
+            await update.message.reply_text(f"✅ حفظتو\n\n1- الرمز: {code}\n2- التفاصيل:\n{state['details']}\n3- السعر: {state['price']}\n4- اليوزر: {text}")
+            return
+    photo=None
+    if update.message.photo:
+        photo=update.message.photo[-1].file_id
+    if photo or text:
+        lines=[l.strip() for l in text.split("\n") if l.strip()]
+        if photo and len(text)>20 and len(lines)>=3 and "@" in lines[-1]:
+            details="\n".join(lines[:-2])
+            price=lines[-2]
+            owner=lines[-1]
+            code=index_to_code(d["next_index"])
+            d["next_index"]+=1
+            d["accounts"][code]={"details":details,"price":price,"owner":owner,"photo":photo,"status":"avail","created":datetime.now().isoformat()}
+            save(d)
+            await update.message.reply_text(f"✅ حفظتو\n\n1- الرمز: {code}\n2- التفاصيل:\n{details}\n3- السعر: {price}\n4- اليوزر: {owner}")
+            return
+        d["states"][uid]={"step":"wait_price","details":text,"photo":photo}
+        save(d)
+        await update.message.reply_text("تمام حفظت التفاصيل والصورة، هسي ارسل السعر مثال: 2200$")
+        return
+async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q=update.callback_query
+    await q.answer()
+    d=load()
+    data=q.data
+    if data=="stats":
+        await stats_cmd(update, context)
+        return
+    if data.startswith("copy:"):
+        code=data.split(":")[1]
+        acc=d["accounts"].get(code)
+        if acc:
+            await q.message.reply_text(make_post(code,acc))
+        return
+    if data.startswith("sold:"):
+        code=data.split(":")[1]
+        d["accounts"][code]["status"]="sold"
+        save(d)
+        await q.message.reply_text(f"{code} تم البيع ✅")
+        return
+    if data.startswith("avail:"):
+        code=data.split(":")[1]
+        d["accounts"][code]["status"]="avail"
+        save(d)
+        await q.message.reply_text(f"{code} رجع متاح 🟢")
+        return
+    if data.startswith("withdraw:"):
+        code=data.split(":")[1]
+        d["accounts"][code]["status"]="withdraw"
+        save(d)
+        await q.message.reply_text(f"{code} سحب 🚫")
+        return
+    if data.startswith("del:"):
+        code=data.split(":")[1]
+        d["accounts"].pop(code,None)
+        save(d)
+        await q.message.reply_text(f"{code} تم حذفه 🗑️")
+        return
+    if data.startswith("edit_price:"):
+        code=data.split(":")[1]
+        d["states"][str(q.from_user.id)]={"step":"edit_price","code":code}
+        save(d)
+        await q.message.reply_text(f"ارسل السعر الجديد لـ {code}")
+        return
+    if data.startswith("edit_details:"):
+        code=data.split(":")[1]
+        d["states"][str(q.from_user.id)]={"step":"edit_details","code":code}
+        save(d)
+        await q.message.reply_text(f"ارسل التفاصيل الجديدة لـ {code}")
+        return
+def main():
+    app=Application.builder().token(TOKEN).build()
+    app.add_handler(CommandHandler("start",start))
+    app.add_handler(CommandHandler("list",list_cmd))
+    app.add_handler(CommandHandler("stats",stats_cmd))
+    app.add_handler(CallbackQueryHandler(button_handler))
+    app.add_handler(MessageHandler(filters.PHOTO | filters.TEXT, handle_message))
+    print("Private bot running...")
+    app.run_polling()
+if __name__=="__main__":
+    main()
