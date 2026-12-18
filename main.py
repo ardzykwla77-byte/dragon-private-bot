@@ -55,10 +55,13 @@ async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             total_sales+=int(re.findall(r'\d+',a["price"])[0])
         except: pass
     txt=f"📊 إحصائيات متجرك\n\n📦 إجمالي الحسابات: {total}\n🟢 متاحة هسي: {len(avail)}\n✅ تم بيعها: {len(sold)}\n🚫 مسحوبة: {withdrawn}\n💰 إجمالي المبيعات: {total_sales}$"
-    if update.callback_query:
+        if update.callback_query:
         await update.callback_query.answer()
+        try:
+            await update.callback_query.message.delete()
+        except:
+            pass
         await update.callback_query.message.reply_text(txt)
-    else:
         await update.message.reply_text(txt)
 async def list_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     d=load()
@@ -151,6 +154,10 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q=update.callback_query
     await q.answer()
+    try:
+        await q.message.delete()
+    except:
+        pass
     d=load()
     data=q.data
     if data=="stats":
