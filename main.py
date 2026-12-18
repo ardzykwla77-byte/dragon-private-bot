@@ -100,3 +100,68 @@ async def show_account(update, code):
         else:
             await update.message.reply_text(txt, reply_markup=kb)
 async def handle
+async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q=update.callback_query
+    await q.answer()
+    try:
+        await q.message.delete()
+    except:
+        pass
+    d=load()
+    data=q.data
+    if data=="stats":
+        await stats_cmd(update, context)
+        return
+    if data.startswith("copy:"):
+        code=data.split(":")[1]
+        acc=d["accounts"].get(code)
+        if acc:
+            await q.message.reply_text(make_post(code,acc))
+        return
+    if data.startswith("sold:"):
+        code=data.split(":")[1]
+        d["accounts"][code]["status"]="sold"
+        save(d)
+        await q.message.reply_text(f"{code} تم البيع ✅")
+        return
+    if data.startswith("avail:"):
+        code=data.split(":")[1]
+        d["accounts"][code]["status"]="avail"
+        save(d)
+        await q.message.reply_text(f"{code} رجع متاح 🟢")
+        return
+    if data.startswith("withdraw:"):
+        code=data.split(":")[1]
+        d["accounts"][code]["status"]="withdraw"
+        save(d)
+        await q.message.reply_text(f"{code} سحب 🚫")
+        return
+    if data.startswith("del:"):
+        code=data.split(":")[1]
+        d["accounts"].pop(code,None)
+        save(d)
+        await q.message.reply_text(f"{code} تم حذفه 🗑️")
+        return
+    if data.startswith("edit_price:"):
+        code=data.split(":")[1]
+        d["states"][str(q.from_user.id)]={"step":"edit_price","code":code}
+        save(d)
+        await q.message.reply_text(f"ارسل السعر الجديد لـ {code}")
+        return
+    if data.startswith("edit_details:"):
+        code=data.split(":")[1]
+        d["states"][str(q.from_user.id)]={"step":"edit_details","code":code}
+        save(d)
+        await q.message.reply_text(f"ارسل التفاصيل الجديدة لـ {code}")
+        return
+def main():
+    app=Application.builder().token(TOKEN).build()
+    app.add_handler(CommandHandler("start",start))
+    app.add_handler(CommandHandler("list",list_cmd))
+    app.add_handler(CommandHandler("stats",stats_cmd))
+    app.add_handler(CallbackQueryHandler(button_handler))
+    app.add_handler(MessageHandler(filters.PHOTO | filters.TEXT, handle_message))
+    print("Private bot running...")
+    app.run_polling()
+if __name__=="__main__":
+    main()
