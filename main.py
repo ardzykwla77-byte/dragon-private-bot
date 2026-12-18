@@ -31,26 +31,26 @@ def make_post(code, acc):
 لشحن الالعاب والتطبيقات الرقمية لينك الواتساب
 https://wa.me/249119641235?s=t"""
 
-# --- المسح التلقائي ---
 async def clean_old(update, context):
-    chat_id = update.effective_chat.id
-    # امسح ردود البوت القديمة
-    for mid in context.user_data.get("bot_msgs", []):
-        try:
-            await context.bot.delete_message(chat_id, mid)
-        except:
-            pass
-    # امسح رسالتك القديمة
-    old_user = context.user_data.get("last_user_msg")
-    new_user = update.message.message_id if update.message else None
-    if old_user and old_user != new_user:
-        try:
-            await context.bot.delete_message(chat_id, old_user)
-        except:
-            pass
-    context.user_data["bot_msgs"] = []
-    if new_user:
-        context.user_data["last_user_msg"] = new_user
+    try:
+        chat_id = update.effective_chat.id
+        for mid in list(context.user_data.get("bot_msgs", [])):
+            try:
+                await context.bot.delete_message(chat_id, mid)
+            except:
+                pass
+        old_user = context.user_data.get("last_user_msg")
+        new_user = update.message.message_id if update.message else None
+        if old_user and old_user != new_user:
+            try:
+                await context.bot.delete_message(chat_id, old_user)
+            except:
+                pass
+        context.user_data["bot_msgs"] = []
+        if new_user:
+            context.user_data["last_user_msg"] = new_user
+    except:
+        pass
 
 async def send_track(context, chat_id, text=None, photo=None, caption=None, reply_markup=None):
     if photo:
@@ -77,7 +77,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     sold=sum(1 for a in d["accounts"].values() if a["status"]=="sold")
     await send_track(context, update.effective_chat.id, f"🐉 بوتك الخاص - DRAGON STORE\n\n📊 إجمالي الحسابات: {total}\n🟢 متاحة: {avail}\n✅ مباعة: {sold}\n\nارسل صورة الحساب + التفاصيل والسعر ويوزر المالك، وأنا أعطيك الرمز براي.\n\nأوامر:\n/list - كل الحسابات\n/stats - الإحصائيات\nارسل الرمز مثل AB3 - لعرض الحساب")
 
-async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def send_stats(update, context, from_button=False):
     d=load()
     total=len(d["accounts"])
     avail=[a for a in d["accounts"].values() if a["status"]=="avail"]
@@ -90,16 +90,12 @@ async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except:
             pass
     txt=f"📊 إحصائيات متجرك\n\n📦 إجمالي الحسابات: {total}\n🟢 متاحة هسي: {len(avail)}\n✅ تم بيعها: {len(sold)}\n🚫 مسحوبة: {withdrawn}\n💰 إجمالي المبيعات: {total_sales}$"
-    if update.callback_query:
-        await update.callback_query.answer()
-        try:
-            await update.callback_query.message.delete()
-        except:
-            pass
-        await send_track(context, update.effective_chat.id, txt)
-    else:
+    if not from_button:
         await clean_old(update, context)
-        await send_track(context, update.effective_chat.id, txt)
+    await send_track(context, update.effective_chat.id, txt)
+
+async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await send_stats(update, context, from_button=False)
 
 async def list_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await clean_old(update, context)
@@ -113,7 +109,147 @@ async def list_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         txt+=f"{emoji} {code} - {acc['price']} - {acc['status']}\n"
     await send_track(context, update.effective_chat.id, txt)
 
-async def show_account(update, code):
+async def show_account(update, code, from_button=False):
     d=load()
     acc=d["accounts"].get(code)
- 
+    if not acc:
+        await send_track(context, update.effective_chat.id, "مافي حساب بالرمز ده")
+        return
+    txt=f"1- الرمز: {code}\n2- التفاصيل:\n{acc['details']}\n3- السعر: {acc['price']}\n4- اليوزر: {acc['owner']}\nالحالة: {acc['status']}"
+    kb=control_kb(code)
+    if acc.get("photo"):
+        await send_track(context, update.effective_chat.id, photo=acc["photo"], caption=txt, reply_markup=kb)
+    else:
+        await send_track(context, update.effective_chat.id, txt, reply_markup=kb)
+
+async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await clean_old(update, context)
+    d=load()
+    uid=str(update.effective_user.id)
+    text=(update.message.caption or update.message.text or "").strip()
+    if re.fullmatch(r'[A-Z]{1,3}[0-9]', text):
+        await show_account(update, text)
+        return
+    state=d["states"].get(uid)
+    if state:
+        code=state.get("code")
+        if state["step"]=="edit_price":
+            d["accounts"][code]["price"]=text
+            d["states"].pop(uid)
+            save(d)
+            await show_account(update, code)
+            return
+        if state["step"]=="edit_details":
+            d["accounts"][code]["details"]=text
+            d["states"].pop(uid)
+            save(d)
+            await show_account(update, code)
+            return
+        if state["step"]=="wait_price":
+            d["states"][uid]={"step":"wait_owner","details":state["details"],"photo":state.get("photo"),"price":text}
+            save(d)
+            await send_track(context, update.effective_chat.id, "تمام، هسي ارسل يوزر المالك @...")
+            return
+        if state["step"]=="wait_owner":
+            code=index_to_code(d["next_index"])
+            d["next_index"]+=1
+            d["accounts"][code]={"details":state["details"],"price":state["price"],"owner":text,"photo":state.get("photo"),"status":"avail","created":datetime.now().isoformat()}
+            d["states"].pop(uid)
+            save(d)
+            await send_track(context, update.effective_chat.id, f"✅ حفظتو\n\n1- الرمز: {code}\n2- التفاصيل:\n{state['details']}\n3- السعر: {state['price']}\n4- اليوزر: {text}")
+            return
+    photo=None
+    if update.message.photo:
+        photo=update.message.photo[-1].file_id
+    if photo or text:
+        lines=[l.strip() for l in text.split("\n") if l.strip()]
+        if photo and len(text)>20 and len(lines)>=3 and "@" in lines[-1]:
+            details="\n".join(lines[:-2])
+            price=lines[-2]
+            owner=lines[-1]
+            code=index_to_code(d["next_index"])
+            d["next_index"]+=1
+            d["accounts"][code]={"details":details,"price":price,"owner":owner,"photo":photo,"status":"avail","created":datetime.now().isoformat()}
+            save(d)
+            await send_track(context, update.effective_chat.id, f"✅ حفظتو\n\n1- الرمز: {code}\n2- التفاصيل:\n{details}\n3- السعر: {price}\n4- اليوزر: {owner}")
+            return
+        d["states"][uid]={"step":"wait_price","details":text,"photo":photo}
+        save(d)
+        await send_track(context, update.effective_chat.id, "تمام حفظت التفاصيل والصورة، هسي ارسل السعر مثال: 2200$")
+        return
+
+async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q=update.callback_query
+    try:
+        await q.answer()
+    except:
+        pass
+    try:
+        await q.message.delete()
+    except:
+        pass
+    for mid in list(context.user_data.get("bot_msgs", [])):
+        try:
+            await context.bot.delete_message(update.effective_chat.id, mid)
+        except:
+            pass
+    context.user_data["bot_msgs"] = []
+    d=load()
+    data=q.data
+    if data=="stats":
+        await send_stats(update, context, from_button=True)
+        return
+    if data.startswith("copy:"):
+        code=data.split(":")[1]
+        acc=d["accounts"].get(code)
+        if acc:
+            await send_track(context, update.effective_chat.id, make_post(code,acc))
+        return
+    if data.startswith("sold:"):
+        code=data.split(":")[1]
+        d["accounts"][code]["status"]="sold"
+        save(d)
+        await send_track(context, update.effective_chat.id, f"{code} تم البيع ✅")
+        return
+    if data.startswith("avail:"):
+        code=data.split(":")[1]
+        d["accounts"][code]["status"]="avail"
+        save(d)
+        await send_track(context, update.effective_chat.id, f"{code} رجع متاح 🟢")
+        return
+    if data.startswith("withdraw:"):
+        code=data.split(":")[1]
+        d["accounts"][code]["status"]="withdraw"
+        save(d)
+        await send_track(context, update.effective_chat.id, f"{code} سحب 🚫")
+        return
+    if data.startswith("del:"):
+        code=data.split(":")[1]
+        d["accounts"].pop(code,None)
+        save(d)
+        await send_track(context, update.effective_chat.id, f"{code} تم حذفه 🗑️")
+        return
+    if data.startswith("edit_price:"):
+        code=data.split(":")[1]
+        d["states"][str(q.from_user.id)]={"step":"edit_price","code":code}
+        save(d)
+        await send_track(context, update.effective_chat.id, f"ارسل السعر الجديد لـ {code}")
+        return
+    if data.startswith("edit_details:"):
+        code=data.split(":")[1]
+        d["states"][str(q.from_user.id)]={"step":"edit_details","code":code}
+        save(d)
+        await send_track(context, update.effective_chat.id, f"ارسل التفاصيل الجديدة لـ {code}")
+        return
+
+def main():
+    app=Application.builder().token(TOKEN).build()
+    app.add_handler(CommandHandler("start",start))
+    app.add_handler(CommandHandler("list",list_cmd))
+    app.add_handler(CommandHandler("stats",stats_cmd))
+    app.add_handler(CallbackQueryHandler(button_handler))
+    app.add_handler(MessageHandler(filters.PHOTO | filters.TEXT, handle_message))
+    print("Private bot running...")
+    app.run_polling()
+if __name__=="__main__":
+    main()
